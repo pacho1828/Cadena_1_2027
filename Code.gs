@@ -80,7 +80,7 @@ function definirClave() {
 /* ---------- API web ---------- */
 
 function doGet() {
-  return json_({ ok: true, data: 'API del sorteo activa' });
+  return json_({ ok: true, data: 'API 4 cadenas activa' });
 }
 
 function doPost(e) {
