@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Sorteo de ahorro</title>
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <header>
+    <h1 id="grupo">Sorteo de ahorro</h1>
+    <p id="bolsa"></p>
+  </header>
+  <main>
+    <p id="cargando" class="centro">Cargando…</p>
+
+    <section id="miTurno" class="centro" hidden>
+      <h2 id="saludo"></h2>
+      <p id="instruccion" class="nota"></p>
+      <div id="zonaRuleta">
+        <div class="ruleta">
+          <div class="puntero"></div>
+          <canvas id="rueda" width="720" height="720" aria-label="Ruleta de fechas"></canvas>
+        </div>
+        <button id="girar">Girar la ruleta</button>
+      </div>
+      <p id="resultado" class="resultado" role="status"></p>
+    </section>
+
+    <section id="consulta" hidden>
+      <h2>Calendario de entregas</h2>
+      <div class="tabla">
+        <table>
+          <thead><tr><th>Fecha</th><th>Recibe</th><th>Estado</th></tr></thead>
+          <tbody id="calendario"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <div id="aviso" class="aviso error" hidden></div>
+
+  <script src="config.js"></script>
+  <script>
+    const token = new URLSearchParams(location.hash.slice(1)).get("t");
+    const lienzo = document.getElementById("rueda");
+    const ctx = lienzo.getContext("2d");
+    const boton = document.getElementById("girar");
+    let opciones = [], angulo = 0, animacion = null, girando = false, estado = null;
+
+    const $ = id => document.getElementById(id);
+    addEventListener("hashchange", () => location.reload());
+
+    function avisar(texto) {
+      $("aviso").textContent = texto;
+      $("aviso").hidden = false;
+      setTimeout(() => $("aviso").hidden = true, 6000);
+    }
+
+    function dibujar() {
+      const r = lienzo.width / 2, n = opciones.length;
+      ctx.clearRect(0, 0, r * 2, r * 2);
+      if (!n) return;
+      const paso = 2 * Math.PI / n;
+      const colores = ["#0f5c4d", "#e9a92f", "#1f7a8c", "#d9674c"];
+      opciones.forEach((f, i) => {
+        const inicio = angulo + i * paso - Math.PI / 2;
+        // Evita que el primer y el último sector queden del mismo color.
+        const c = (i === n - 1 && n % 4 === 1 && n > 1) ? 2 : i % 4;
+        ctx.beginPath();
+        ctx.moveTo(r, r);
+        ctx.arc(r, r, r - 8, inicio, inicio + paso);
+        ctx.fillStyle = colores[c];
+        ctx.fill();
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.save();
+        ctx.translate(r, r);
+        ctx.rotate(inicio + paso / 2);
+        ctx.fillStyle = c === 1 ? "#1d2b28" : "#fff";
+        ctx.font = "bold 34px system-ui, sans-serif";
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.fillText(fechaCorta(f), r - 74, 0);
+        ctx.restore();
+      });
+      ctx.beginPath();
+      ctx.arc(r, r, 46, 0, 2 * Math.PI);
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+    }
+
+    // Gira sin parar mientras el servidor responde.
+    function girarLibre() {
+      angulo += 0.18;
+      dibujar();
+      animacion = requestAnimationFrame(girarLibre);
+    }
+
+    function frenarEn(indice) {
+      cancelAnimationFrame(animacion);
+      const vuelta = 2 * Math.PI, paso = vuelta / opciones.length;
+      const meta = ((-(indice + 0.5) * paso) % vuelta + vuelta) % vuelta;
+      const desde = angulo % vuelta;
+      const recorrido = 5 * vuelta + ((meta - desde + vuelta) % vuelta);
+      const duracion = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 5000;
+      return new Promise(listo => {
+        const t0 = performance.now();
+        (function cuadro(t) {
+          const x = Math.min(1, Math.max(0, (t - t0) / duracion));
+          angulo = desde + recorrido * (1 - Math.pow(1 - x, 3));
+          dibujar();
+          x < 1 ? requestAnimationFrame(cuadro) : listo();
+        })(t0);
+      });
+    }
+
+    function pintar() {
+      $("grupo").textContent = estado.grupo;
+      document.title = estado.grupo;
+      $("bolsa").textContent = estado.bolsa
+        ? `Cada turno recibe $${estado.bolsa.toLocaleString("es-CO")}` : "";
+
+      const filas = estado.calendario.map(c => {
+        const tr = el("tr");
+        if (estado.yo && estado.yo.fecha === c.fecha) tr.className = "mia";
+        const [texto, clase] = c.entregado ? ["Entregado", "entregado"]
+          : c.nombre ? ["Programado", "programado"] : ["Por sortear", "libre"];
+        const celda = el("td");
+        celda.append(el("span", texto, "estado " + clase));
+        tr.append(el("td", fechaLarga(c.fecha)), el("td", c.nombre || "—"), celda);
+        return tr;
+      });
+      $("calendario").replaceChildren(...filas);
+      $("consulta").hidden = false;
+
+      if (!token) return;
+      $("miTurno").hidden = false;
+      const yo = estado.yo;
+      if (!yo) {
+        $("saludo").textContent = "Enlace no válido";
+        $("instruccion").textContent = "Pide al administrador tu enlace actualizado.";
+        $("zonaRuleta").hidden = true;
+        return;
+      }
+      $("saludo").textContent = `Hola, ${yo.nombre}`;
+      if (yo.fecha) {
+        $("zonaRuleta").hidden = !opciones.includes(yo.fecha);
+        boton.hidden = true;
+        $("instruccion").textContent = "Tu fecha quedó registrada.";
+        $("resultado").textContent = `Recibes el ${fechaLarga(yo.fecha)}`;
+      } else {
+        opciones = estado.calendario.filter(c => !c.nombre).map(c => c.fecha);
+        boton.hidden = false;
+        boton.disabled = !estado.abierto || !opciones.length;
+        $("instruccion").textContent = estado.abierto
+          ? "Gira una sola vez: la fecha que salga queda asignada."
+          : "El sorteo todavía no está abierto. Vuelve cuando el administrador avise.";
+        dibujar();
+      }
+    }
+
+    boton.addEventListener("click", async () => {
+      if (girando) return;
+      girando = true;
+      boton.disabled = true;
+      girarLibre();
+      try {
+        const r = await api({ accion: "girar", token });
+        opciones = r.opciones;
+        await frenarEn(opciones.indexOf(r.fecha));
+        $("resultado").textContent = `Recibes el ${fechaLarga(r.fecha)}`;
+        estado = await api({ accion: "estado", token });
+        pintar();
+      } catch (e) {
+        cancelAnimationFrame(animacion);
+        avisar(e.message);
+        boton.disabled = false;
+      }
+      girando = false;
+    });
+
+    (async () => {
+      try {
+        estado = await api({ accion: "estado", token });
+        pintar();
+        $("cargando").hidden = true;
+      } catch (e) {
+        $("cargando").textContent = e.message;
+      }
+    })();
+  </script>
+</body>
+</html>
