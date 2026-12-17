@@ -1,5 +1,5 @@
 // Pega aquí la URL de tu aplicación web de Apps Script (termina en /exec).
-const API_URL = "PEGA_AQUI_LA_URL";
+const API_URL = "https://script.google.com/macros/s/AKfycbz-aw9NGytg2LmR_14ED5MZpUYUx1nuGCrYbvWDImwzPhoXIUUyvtJS2rZBuqozPSOyeQ/exec";
 
 async function api(datos) {
   if (!API_URL.startsWith("https://")) {
