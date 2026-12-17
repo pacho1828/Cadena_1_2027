@@ -5,159 +5,275 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Sorteo de ahorro</title>
-  <link rel="stylesheet" href="estilo.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Nunito:wght@600;800;900&display=swap">
+  <link rel="stylesheet" href="estilo.css?v=2">
 </head>
 <body>
-  <header>
-    <h1 id="grupo">Sorteo de ahorro</h1>
-    <p id="bolsa"></p>
-  </header>
+  <canvas id="efectos" aria-hidden="true"></canvas>
+  <div class="franja"></div>
   <main>
-    <p id="cargando" class="centro">Cargando…</p>
+    <div class="barra"><button id="sonido" class="pequeno" aria-pressed="true">Sonido activado</button></div>
+    <header class="centro">
+      <h1 id="titulo">Cargando…</h1>
+      <p id="bolsa" class="bolsa"></p>
+    </header>
+    <nav id="pestanas" class="pestanas" aria-label="Cadenas"></nav>
 
-    <section id="miTurno" class="centro" hidden>
-      <h2 id="saludo"></h2>
-      <p id="instruccion" class="nota"></p>
-      <div id="zonaRuleta">
-        <div class="ruleta">
-          <div class="puntero"></div>
-          <canvas id="rueda" width="720" height="720" aria-label="Ruleta de fechas"></canvas>
-        </div>
-        <button id="girar">Girar la ruleta</button>
+    <section id="juego" class="juego" hidden>
+      <div>
+        <p id="saludo" class="turno"></p>
+        <p id="instruccion"></p>
+        <button id="girar" class="girar" hidden></button>
+        <div id="resultado" class="resultado" role="status" hidden></div>
       </div>
-      <p id="resultado" class="resultado" role="status"></p>
+      <div id="zonaRuleta" class="rueda">
+        <svg class="aguja" viewBox="0 0 34 46"><path d="M17 44 3 4h28z" fill="#fff" stroke="#14245c" stroke-width="5" stroke-linejoin="round"/></svg>
+        <canvas id="rueda" width="900" height="900" aria-label="Ruleta de fechas"></canvas>
+      </div>
     </section>
 
     <section id="consulta" hidden>
-      <h2>Calendario de entregas</h2>
-      <div class="tabla">
-        <table>
-          <thead><tr><th>Fecha</th><th>Recibe</th><th>Estado</th></tr></thead>
-          <tbody id="calendario"></tbody>
-        </table>
-      </div>
+      <h2 id="tituloTablero"></h2>
+      <p id="vacio" class="centro" hidden></p>
+      <ol id="tablero" class="tablero"></ol>
+      <p class="centro"><a id="verTodas" class="boton" href="index.html" hidden></a></p>
     </section>
   </main>
   <div id="aviso" class="aviso error" hidden></div>
 
   <script src="config.js"></script>
+  <script src="textos.js?v=2"></script>
   <script>
-    const token = new URLSearchParams(location.hash.slice(1)).get("t");
-    const lienzo = document.getElementById("rueda");
-    const ctx = lienzo.getContext("2d");
-    const boton = document.getElementById("girar");
-    let opciones = [], angulo = 0, animacion = null, girando = false, estado = null;
-
     const $ = id => document.getElementById(id);
+    const hash = new URLSearchParams(location.hash.slice(1));
+    const token = hash.get("t");
+    const TAU = Math.PI * 2;
+    const quieto = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const lienzo = $("rueda"), c = lienzo.getContext("2d");
+    const boton = $("girar");
+    let cadenaPedida = hash.get("c") || "1";
+    let estado = null, opciones = [], angulo = 0, ganador = null, animacion = 0, girando = false, ultimaNueva = null;
+
     addEventListener("hashchange", () => location.reload());
+    const poner = (texto, datos) => texto.replace(/\{(\w+)\}/g, (_, k) => datos[k]);
 
     function avisar(texto) {
       $("aviso").textContent = texto;
       $("aviso").hidden = false;
-      setTimeout(() => $("aviso").hidden = true, 6000);
+      setTimeout(() => $("aviso").hidden = true, 7000);
     }
 
+    /* ---------- Sonido (se genera en el navegador) ---------- */
+    let audio = null, conSonido = true;
+    try { conSonido = localStorage.getItem("sonido") !== "no"; } catch (e) {}
+    function activarAudio() {
+      try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); }
+      catch (e) { audio = null; }
+    }
+    function tono(frec, cuando, dura, vol, tipo, hasta) {
+      if (!audio || !conSonido) return;
+      const t = audio.currentTime + cuando, o = audio.createOscillator(), g = audio.createGain();
+      o.type = tipo;
+      o.frequency.setValueAtTime(frec, t);
+      if (hasta) o.frequency.exponentialRampToValueAtTime(hasta, t + dura);
+      g.gain.setValueAtTime(.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + .008);
+      g.gain.exponentialRampToValueAtTime(.0001, t + dura);
+      o.connect(g).connect(audio.destination);
+      o.start(t);
+      o.stop(t + dura + .02);
+    }
+    const clic = () => tono(900, 0, .07, .2, "triangle", 420);
+    function fanfarria() {
+      [523, 659, 784, 659, 880, 784, 1047].forEach((f, i) => { tono(f, i * .11, .25, .22, "triangle"); tono(f * 4, i * .11, .06, .04, "sine"); });
+      for (let i = 0; i < 12; i++) tono(2100 + Math.random() * 900, .8 + i * .09, .12, .05, "square");
+    }
+    function pintarSonido() {
+      $("sonido").textContent = conSonido ? "Sonido activado" : "Sonido apagado";
+      $("sonido").setAttribute("aria-pressed", conSonido);
+    }
+    $("sonido").onclick = () => {
+      conSonido = !conSonido;
+      try { localStorage.setItem("sonido", conSonido ? "si" : "no"); } catch (e) {}
+      pintarSonido();
+    };
+
+    /* ---------- Confeti y monedas ---------- */
+    const lienzoFx = $("efectos"), fx = lienzoFx.getContext("2d");
+    let particulas = [];
+    const azar = (a, b) => a + Math.random() * (b - a);
+    function celebrar() {
+      if (quieto) return;
+      lienzoFx.width = innerWidth; lienzoFx.height = innerHeight;
+      const W = innerWidth, H = innerHeight, colores = ["#e23d28", "#1746a2", "#0f8a5f", "#ffffff", "#ff7ab6"];
+      particulas = [];
+      for (let i = 0; i < 180; i++) particulas.push({ x: azar(0, W), y: azar(-H * .6, 0), vx: azar(-2, 2), vy: azar(0, 3), g: .06, r: azar(4, 8), c: colores[i % 5], giro: azar(0, TAU), vida: azar(150, 260) });
+      for (let i = 0; i < 26; i++) particulas.push({ x: azar(0, W), y: azar(-H, -20), vx: azar(-1, 1), vy: azar(0, 2), g: .16, r: azar(5, 9), moneda: true, giro: azar(0, TAU), vida: 220 });
+      requestAnimationFrame(moverFx);
+    }
+    function moverFx() {
+      fx.clearRect(0, 0, lienzoFx.width, lienzoFx.height);
+      particulas = particulas.filter(p => p.vida > 0 && p.y < lienzoFx.height + 40);
+      for (const p of particulas) {
+        p.vida--; p.vy += p.g; p.vx *= .985; p.x += p.vx; p.y += p.vy; p.giro += .16;
+        fx.save(); fx.translate(p.x, p.y); fx.globalAlpha = Math.min(1, p.vida / 30);
+        if (p.moneda) {
+          fx.scale(Math.max(.15, Math.abs(Math.cos(p.giro))), 1);
+          fx.fillStyle = "#f5a800"; fx.beginPath(); fx.arc(0, 0, p.r * 2, 0, TAU); fx.fill();
+          fx.strokeStyle = "#8a5a00"; fx.lineWidth = 2.5; fx.stroke();
+          fx.fillStyle = "#8a5a00"; fx.font = `bold ${p.r * 2.4}px sans-serif`; fx.textAlign = "center"; fx.textBaseline = "middle"; fx.fillText("$", 0, 1);
+        } else {
+          fx.rotate(p.giro); fx.fillStyle = p.c; fx.fillRect(-p.r, -p.r / 2, p.r * 2, p.r * Math.abs(Math.cos(p.giro * 1.7)));
+        }
+        fx.restore();
+      }
+      if (particulas.length) requestAnimationFrame(moverFx); else fx.clearRect(0, 0, lienzoFx.width, lienzoFx.height);
+    }
+
+    /* ---------- Ruleta ---------- */
+    function disco(x, y, r, color) { c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = color; c.fill(); }
     function dibujar() {
-      const r = lienzo.width / 2, n = opciones.length;
-      ctx.clearRect(0, 0, r * 2, r * 2);
+      const R = lienzo.width / 2, n = opciones.length;
+      c.clearRect(0, 0, R * 2, R * 2);
       if (!n) return;
-      const paso = 2 * Math.PI / n;
-      const colores = ["#0f5c4d", "#e9a92f", "#1f7a8c", "#d9674c"];
-      opciones.forEach((f, i) => {
-        const inicio = angulo + i * paso - Math.PI / 2;
+      const paso = TAU / n;
+      const colores = ["#e23d28", "#1746a2", "#0f8a5f", "#ff8a1f", "#8a2fa0", "#d81b72"];
+      const tam = n > 8 ? 50 : 64;
+      disco(R, R, R - 4, "#14245c");
+      disco(R, R, R - 20, "#fff");
+      opciones.forEach((fecha, i) => {
+        const ini = angulo + i * paso - Math.PI / 2, gana = ganador === i;
         // Evita que el primer y el último sector queden del mismo color.
-        const c = (i === n - 1 && n % 4 === 1 && n > 1) ? 2 : i % 4;
-        ctx.beginPath();
-        ctx.moveTo(r, r);
-        ctx.arc(r, r, r - 8, inicio, inicio + paso);
-        ctx.fillStyle = colores[c];
-        ctx.fill();
-        ctx.strokeStyle = "#fff";
-        ctx.lineWidth = 3;
-        ctx.stroke();
-        ctx.save();
-        ctx.translate(r, r);
-        ctx.rotate(inicio + paso / 2);
-        ctx.fillStyle = c === 1 ? "#1d2b28" : "#fff";
-        ctx.font = "bold 34px system-ui, sans-serif";
-        ctx.textAlign = "right";
-        ctx.textBaseline = "middle";
-        ctx.fillText(fechaCorta(f), r - 74, 0);
-        ctx.restore();
+        const col = gana ? "#fff" : colores[(i === n - 1 && n > 1 && n % 6 === 1) ? 2 : i % 6];
+        c.beginPath(); c.moveTo(R, R); c.arc(R, R, R - 46, ini, ini + paso); c.closePath();
+        c.fillStyle = col; c.fill();
+        c.strokeStyle = "#14245c"; c.lineWidth = 10; c.stroke();
+        for (let k = 0; k < 4; k++) disco(R + Math.cos(ini + paso * (k + .5) / 4) * (R - 74), R + Math.sin(ini + paso * (k + .5) / 4) * (R - 74), n > 8 ? 8 : 11, gana ? "#e23d28" : "#ffc928");
+        const [dia, mes] = fechaCorta(fecha).split(" ");
+        c.save(); c.translate(R, R); c.rotate(ini + paso / 2); c.translate(R * .6, 0); c.rotate(Math.PI / 2);
+        c.fillStyle = gana ? "#14245c" : "#fff"; c.textAlign = "center"; c.textBaseline = "middle";
+        c.font = `${tam}px Bungee, Impact, sans-serif`; c.fillText(dia, 0, 0);
+        c.font = `${tam * .5}px Bungee, Impact, sans-serif`; c.fillText(mes, 0, tam * .72);
+        c.restore();
       });
-      ctx.beginPath();
-      ctx.arc(r, r, 46, 0, 2 * Math.PI);
-      ctx.fillStyle = "#fff";
-      ctx.fill();
+      for (let i = 0; i < n; i++) {
+        const a = angulo + i * paso - Math.PI / 2;
+        disco(R + Math.cos(a) * (R - 32), R + Math.sin(a) * (R - 32), 14, "#ffc928");
+      }
+      disco(R, R, R * .19, "#14245c"); disco(R, R, R * .155, "#ffc928");
+      c.fillStyle = "#14245c"; c.font = "82px Bungee, Impact, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("$", R, R + 4);
     }
 
-    // Gira sin parar mientras el servidor responde.
-    function girarLibre() {
-      angulo += 0.18;
+    // Hace "clic" y mueve la aguja cada vez que pasa un sector.
+    let sectorPrevio = null, ultimoClic = 0;
+    function cuadroConClic(t) {
+      const paso = TAU / opciones.length;
+      const s = Math.floor((((-angulo % TAU) + TAU) % TAU) / paso);
+      if (s !== sectorPrevio && t - ultimoClic > 45) {
+        sectorPrevio = s; ultimoClic = t; clic();
+        const a = document.querySelector(".aguja");
+        a.classList.remove("golpe"); void a.getBoundingClientRect(); a.classList.add("golpe");
+      }
       dibujar();
+    }
+    // Gira sin parar mientras el servidor responde.
+    function girarLibre(t = performance.now()) {
+      angulo += quieto ? 0 : .2;
+      cuadroConClic(t);
       animacion = requestAnimationFrame(girarLibre);
     }
-
     function frenarEn(indice) {
       cancelAnimationFrame(animacion);
-      const vuelta = 2 * Math.PI, paso = vuelta / opciones.length;
-      const meta = ((-(indice + 0.5) * paso) % vuelta + vuelta) % vuelta;
-      const desde = angulo % vuelta;
-      const recorrido = 5 * vuelta + ((meta - desde + vuelta) % vuelta);
-      const duracion = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 5000;
+      const paso = TAU / opciones.length;
+      const meta = ((-(indice + .5 + azar(-.3, .3)) * paso) % TAU + TAU) % TAU;
+      const desde = angulo % TAU;
+      const recorrido = 5 * TAU + ((meta - desde + TAU) % TAU);
+      const duracion = quieto ? 800 : 6000;
       return new Promise(listo => {
         const t0 = performance.now();
         (function cuadro(t) {
           const x = Math.min(1, Math.max(0, (t - t0) / duracion));
-          angulo = desde + recorrido * (1 - Math.pow(1 - x, 3));
-          dibujar();
+          angulo = desde + recorrido * (1 - (1 - x) ** 4);
+          cuadroConClic(t);
           x < 1 ? requestAnimationFrame(cuadro) : listo();
         })(t0);
       });
     }
 
-    function pintar() {
-      $("grupo").textContent = estado.grupo;
-      document.title = estado.grupo;
-      $("bolsa").textContent = estado.bolsa
-        ? `Cada turno recibe $${estado.bolsa.toLocaleString("es-CO")}` : "";
+    /* ---------- Página ---------- */
+    function mostrarResultado(yo) {
+      const caja = $("resultado");
+      caja.replaceChildren(
+        document.createTextNode(poner(TEXTOS.registrado, { nombre: yo.nombre })),
+        el("strong", poner(TEXTOS.resultado, { fecha: fechaLarga(yo.fecha) })));
+      caja.hidden = false;
+    }
 
-      const filas = estado.calendario.map(c => {
-        const tr = el("tr");
-        if (estado.yo && estado.yo.fecha === c.fecha) tr.className = "mia";
-        const [texto, clase] = c.entregado ? ["Entregado", "entregado"]
-          : c.nombre ? ["Programado", "programado"] : ["Por sortear", "libre"];
-        const celda = el("td");
-        celda.append(el("span", texto, "estado " + clase));
-        tr.append(el("td", fechaLarga(c.fecha)), el("td", c.nombre || "—"), celda);
-        return tr;
-      });
-      $("calendario").replaceChildren(...filas);
+    function pintar() {
+      const cad = estado.cadena, yo = estado.yo;
+      $("titulo").textContent = cad.titulo;
+      document.title = cad.titulo;
+      $("bolsa").textContent = cad.bolsa ? `${TEXTOS.recibe} $${cad.bolsa.toLocaleString("es-CO")}` : "";
+
+      $("pestanas").hidden = !!token;
+      $("pestanas").replaceChildren(...estado.cadenas.map(x => {
+        const b = el("button", x.nombre);
+        b.setAttribute("aria-pressed", x.id === cad.id);
+        b.onclick = () => { history.replaceState(null, "", "#c=" + x.id); cadenaPedida = x.id; cargar(); };
+        return b;
+      }));
+
+      $("tituloTablero").textContent = `${TEXTOS.tablero}: ${cad.nombre}`;
+      $("vacio").textContent = TEXTOS.sinIntegrantes;
+      $("vacio").hidden = estado.calendario.length > 0;
+      $("tablero").replaceChildren(...estado.calendario.map(f => {
+        const li = el("li");
+        li.className = [f.entregado ? "entregado" : "", yo && yo.fecha === f.fecha ? "mio" : "", ultimaNueva === f.fecha ? "nuevo" : ""].join(" ").trim();
+        const [dia, mes] = fechaCorta(f.fecha).split(" ");
+        const cab = el("b", dia);
+        cab.append(el("small", mes));
+        const situacion = f.entregado ? TEXTOS.entregado : f.nombre ? TEXTOS.programado : "";
+        li.title = fechaLarga(f.fecha);
+        li.append(cab, el("span", f.nombre || TEXTOS.porSortear), el("em", situacion || "\u00a0"));
+        return li;
+      }));
       $("consulta").hidden = false;
+      $("verTodas").textContent = TEXTOS.verTodas;
+      $("verTodas").hidden = !token;
 
       if (!token) return;
-      $("miTurno").hidden = false;
-      const yo = estado.yo;
+      $("juego").hidden = false;
       if (!yo) {
-        $("saludo").textContent = "Enlace no válido";
-        $("instruccion").textContent = "Pide al administrador tu enlace actualizado.";
+        $("saludo").textContent = TEXTOS.enlaceMalo;
         $("zonaRuleta").hidden = true;
         return;
       }
-      $("saludo").textContent = `Hola, ${yo.nombre}`;
+      $("saludo").textContent = poner(TEXTOS.saludo, { nombre: yo.nombre });
+      boton.textContent = TEXTOS.boton;
       if (yo.fecha) {
-        $("zonaRuleta").hidden = !opciones.includes(yo.fecha);
         boton.hidden = true;
-        $("instruccion").textContent = "Tu fecha quedó registrada.";
-        $("resultado").textContent = `Recibes el ${fechaLarga(yo.fecha)}`;
+        $("instruccion").textContent = "";
+        // Si no acaba de girar, no hay ruleta que mostrar.
+        $("zonaRuleta").hidden = ganador === null;
+        mostrarResultado(yo);
       } else {
-        opciones = estado.calendario.filter(c => !c.nombre).map(c => c.fecha);
+        opciones = estado.calendario.filter(f => !f.nombre).map(f => f.fecha);
         boton.hidden = false;
-        boton.disabled = !estado.abierto || !opciones.length;
-        $("instruccion").textContent = estado.abierto
-          ? "Gira una sola vez: la fecha que salga queda asignada."
-          : "El sorteo todavía no está abierto. Vuelve cuando el administrador avise.";
+        boton.disabled = !cad.abierto || !opciones.length;
+        $("instruccion").textContent = cad.abierto ? TEXTOS.instruccion : TEXTOS.cerrado;
         dibujar();
+      }
+    }
+
+    async function cargar() {
+      try {
+        const nuevo = await api({ accion: "estado", token, cadena: cadenaPedida });
+        if (!nuevo.cadenas) throw new Error("Falta actualizar el servidor: publica una nueva versión de Code.gs.");
+        estado = nuevo;
+        pintar();
+      } catch (e) {
+        if (!estado) $("titulo").textContent = "Ups";
+        avisar(e.message);
       }
     }
 
@@ -165,14 +281,24 @@
       if (girando) return;
       girando = true;
       boton.disabled = true;
+      activarAudio();
+      if (innerWidth <= 760) lienzo.scrollIntoView({ block: "center", behavior: quieto ? "auto" : "smooth" });
       girarLibre();
       try {
         const r = await api({ accion: "girar", token });
         opciones = r.opciones;
-        await frenarEn(opciones.indexOf(r.fecha));
-        $("resultado").textContent = `Recibes el ${fechaLarga(r.fecha)}`;
-        estado = await api({ accion: "estado", token });
+        const indice = opciones.indexOf(r.fecha);
+        await frenarEn(indice);
+        ganador = indice;
+        ultimaNueva = r.fecha;
+        dibujar();
+        estado.yo.fecha = r.fecha;
+        const celda = estado.calendario.find(f => f.fecha === r.fecha);
+        if (celda) celda.nombre = estado.yo.nombre;
         pintar();
+        fanfarria();
+        celebrar();
+        if (innerWidth <= 760) $("resultado").scrollIntoView({ block: "center", behavior: quieto ? "auto" : "smooth" });
       } catch (e) {
         cancelAnimationFrame(animacion);
         avisar(e.message);
@@ -181,15 +307,10 @@
       girando = false;
     });
 
-    (async () => {
-      try {
-        estado = await api({ accion: "estado", token });
-        pintar();
-        $("cargando").hidden = true;
-      } catch (e) {
-        $("cargando").textContent = e.message;
-      }
-    })();
+    pintarSonido();
+    cargar();
+    // Redibuja cuando la tipografía ya cargó.
+    document.fonts && document.fonts.load("40px Bungee").then(() => { if (!girando) dibujar(); });
   </script>
 </body>
 </html>

@@ -5,35 +5,40 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Administrador del sorteo</title>
-  <link rel="stylesheet" href="estilo.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Nunito:wght@600;800;900&display=swap">
+  <link rel="stylesheet" href="estilo.css?v=2">
 </head>
 <body>
-  <header><h1>Administrador</h1><p id="resumen"></p></header>
-  <main class="ancho">
-    <section id="acceso">
+  <div class="franja"></div>
+  <main>
+    <header class="centro"><h1>Administrador</h1><p id="resumen" class="bolsa"></p></header>
+
+    <section id="acceso" class="tarjeta">
       <h2>Ingresar</h2>
       <form id="fAcceso" class="fila">
         <input type="password" id="clave" placeholder="Clave de administrador" autocomplete="current-password" required>
-        <button>Entrar</button>
+        <button class="principal">Entrar</button>
       </form>
     </section>
 
     <div id="panel" hidden>
-      <section>
-        <h2>Sorteo</h2>
+      <nav id="pestanas" class="pestanas" aria-label="Cadenas"></nav>
+
+      <section class="tarjeta">
+        <h2 id="tituloSorteo">Sorteo</h2>
         <div class="fila">
-          <button id="abrir"></button>
-          <button id="reiniciar" class="secundario peligro">Reiniciar sorteo</button>
-          <a class="boton secundario" href="index.html" target="_blank" rel="noopener">Ver página pública</a>
+          <button id="abrir" class="principal"></button>
+          <button id="reiniciar" class="peligro">Reiniciar sorteo</button>
+          <a id="verPublica" class="boton" href="index.html" target="_blank" rel="noopener">Ver página pública</a>
         </div>
         <p class="nota">Agrega a todos los integrantes antes de abrirlo. Con N integrantes se sortean las primeras N fechas.</p>
       </section>
 
-      <section>
+      <section class="tarjeta">
         <h2>Integrantes</h2>
         <form id="fAgregar" class="fila">
           <input id="nombre" placeholder="Nombre o apodo" maxlength="40" required>
-          <button>Agregar</button>
+          <button class="principal">Agregar</button>
         </form>
         <div class="tabla">
           <table>
@@ -43,20 +48,20 @@
         </div>
       </section>
 
-      <section>
-        <h2>Datos del grupo</h2>
+      <section class="tarjeta">
+        <h2>Textos y aporte de esta cadena</h2>
         <form id="fAjustes">
-          <label>Nombre del grupo<br><input id="nombre_grupo" maxlength="40"></label>
-          <label>Aporte por persona en cada fecha ($)<br><input id="aporte" type="number" min="0" step="1000"></label>
+          <label>Nombre corto (pestaña)<br><input id="c_nombre" maxlength="40"></label>
+          <label>Título grande de la página<br><input id="c_titulo" maxlength="60"></label>
+          <label>Aporte por persona en cada fecha ($)<br><input id="c_aporte" type="number" min="0" step="1000"></label>
           <label>¿Quien recibe también aporta ese día?<br>
-            <select id="quien_recibe_aporta"><option value="NO">No</option><option value="SI">Sí</option></select></label>
-          <button>Guardar</button>
+            <select id="c_quien"><option value="NO">No</option><option value="SI">Sí</option></select></label>
+          <button class="principal">Guardar</button>
         </form>
       </section>
 
-      <section>
-        <h2>Calendario</h2>
-        <p class="nota">Cambia una fecha si cae en fin de semana o el grupo acuerda otro día.</p>
+      <section class="tarjeta">
+        <h2>Calendario (igual para todas las cadenas)</h2>
         <div id="fechas" class="fila"></div>
       </section>
     </div>
@@ -66,7 +71,7 @@
   <script src="config.js"></script>
   <script>
     const $ = id => document.getElementById(id);
-    let clave = "", datos = null, ocupado = false, temporizador;
+    let clave = "", datos = null, cadena = "1", ocupado = false, temporizador;
 
     function avisar(texto, error) {
       clearTimeout(temporizador);
@@ -82,7 +87,9 @@
       document.body.style.cursor = "progress";
       let ok = false;
       try {
-        datos = await api({ accion, clave, ...extra });
+        const nuevo = await api({ accion, clave, cadena, ...extra });
+        if (!nuevo.cadenas) throw new Error("Falta actualizar el servidor: publica una nueva versión de Code.gs.");
+        datos = nuevo;
         ok = true;
         if (accion !== "admin") avisar("Cambios guardados");
       } catch (e) {
@@ -94,10 +101,12 @@
       return ok;
     }
 
+    const actual = () => datos.cadenas.find(c => c.id === cadena) || datos.cadenas[0];
+    const delGrupo = () => datos.integrantes.filter(g => g.cadena === cadena);
     const enlace = token => new URL("index.html", location.href).href + "#t=" + token;
 
     function accion(texto, fn, extra = "") {
-      const b = el("button", texto, "secundario " + extra);
+      const b = el("button", texto, "pequeno " + extra);
       b.type = "button";
       b.onclick = fn;
       return b;
@@ -113,7 +122,7 @@
       select.value = g.fecha;
       select.onchange = () => {
         if (!select.value) return enviar("liberar", { token: g.token });
-        const otro = datos.integrantes.find(o => o.fecha === select.value && o.token !== g.token);
+        const otro = delGrupo().find(o => o.fecha === select.value && o.token !== g.token);
         if (otro && !confirm(`${otro.nombre} tiene esa fecha. ¿Intercambiarlas?`)) return pintar();
         enviar("asignar", { token: g.token, fecha: select.value });
       };
@@ -132,7 +141,7 @@
           catch { prompt("Copia el enlace:", enlace(g.token)); }
         }),
         accion("WhatsApp", () => {
-          const msg = `Hola ${g.nombre}, este es tu enlace personal para el sorteo (no lo compartas): ${enlace(g.token)}`;
+          const msg = `Hola ${g.nombre}, este es tu enlace personal para el sorteo de ${actual().nombre} (no lo compartas): ${enlace(g.token)}`;
           open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank", "noopener");
         }),
         accion("Renombrar", () => {
@@ -147,23 +156,37 @@
         }, "peligro")
       );
 
-      [el("td", g.turno || "—"), el("td", g.nombre)].forEach(td => tr.append(td));
+      tr.append(el("td", g.turno || "—"), el("td", g.nombre));
       [select, casilla, botones].forEach(c => { const td = el("td"); td.append(c); tr.append(td); });
       return tr;
     }
 
     function pintar() {
-      const a = datos.ajustes, gente = datos.integrantes;
-      const abierto = a.sorteo_abierto === "SI";
+      const c = actual(), gente = delGrupo();
+      cadena = c.id;
+      const abierto = c.sorteo_abierto === "SI";
       const conFecha = gente.filter(g => g.fecha).length;
       const entregas = gente.filter(g => g.entregado).length;
-      $("resumen").textContent = `${gente.length} integrantes · ${conFecha} con fecha · ${entregas} entregas · sorteo ${abierto ? "abierto" : "cerrado"}`;
+      $("resumen").textContent = `${c.nombre}: ${gente.length} integrantes, ${conFecha} con fecha, ${entregas} entregas`;
+      $("tituloSorteo").textContent = `Sorteo ${abierto ? "abierto" : "cerrado"}: ${c.nombre}`;
       $("abrir").textContent = abierto ? "Cerrar sorteo" : "Abrir sorteo";
+      $("verPublica").href = "index.html#c=" + c.id;
+
+      $("pestanas").replaceChildren(...datos.cadenas.map(x => {
+        const b = el("button", x.nombre);
+        b.type = "button";
+        b.setAttribute("aria-pressed", x.id === cadena);
+        b.onclick = () => { cadena = x.id; pintar(); };
+        return b;
+      }));
 
       const orden = [...gente].sort((x, y) => (x.fecha || "9").localeCompare(y.fecha || "9"));
       $("integrantes").replaceChildren(...orden.map(filaIntegrante));
 
-      for (const id of ["nombre_grupo", "aporte", "quien_recibe_aporta"]) $(id).value = a[id];
+      $("c_nombre").value = c.nombre;
+      $("c_titulo").value = c.titulo;
+      $("c_aporte").value = c.aporte;
+      $("c_quien").value = c.quien_recibe_aporta;
 
       $("fechas").replaceChildren(...datos.fechas.map(f => {
         const i = el("input");
@@ -191,14 +214,15 @@
     $("fAjustes").onsubmit = e => {
       e.preventDefault();
       enviar("ajustes", { ajustes: {
-        nombre_grupo: $("nombre_grupo").value,
-        aporte: $("aporte").value,
-        quien_recibe_aporta: $("quien_recibe_aporta").value
+        nombre: $("c_nombre").value,
+        titulo: $("c_titulo").value,
+        aporte: $("c_aporte").value,
+        quien_recibe_aporta: $("c_quien").value
       } });
     };
-    $("abrir").onclick = () => enviar("abrir", { valor: datos.ajustes.sorteo_abierto !== "SI" });
+    $("abrir").onclick = () => enviar("abrir", { valor: actual().sorteo_abierto !== "SI" });
     $("reiniciar").onclick = () => {
-      if (confirm("Se borrarán todas las fechas asignadas. ¿Reiniciar?")) enviar("reiniciar");
+      if (confirm(`Se borrarán las fechas asignadas de ${actual().nombre}. ¿Reiniciar?`)) enviar("reiniciar");
     };
   </script>
 </body>

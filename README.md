@@ -1,52 +1,64 @@
-# Sorteo de ahorro programado
+# Sorteo de ahorro programado (4 cadenas)
 
-Ruleta para asignar las fechas de entrega (15 y 30, enero a junio de 2027), con consulta pública y panel de administrador.
+Ruleta para asignar las fechas de entrega (15 y 30, enero a junio de 2027) de cuatro cadenas, con consulta pública y panel de administrador.
 
-- Página: GitHub Pages (`index.html` y `admin.html`)
+- Página: GitHub Pages (`index.html`, `admin.html`)
 - Datos: Google Sheets + Google Apps Script (`apps-script/Code.gs`)
 
-## Instalación
+## Actualizar desde la versión de una sola cadena
 
-### 1. Google Sheets
-1. Crea una hoja de cálculo nueva en tu Google Drive. **No la compartas.**
-2. Abre **Extensiones > Apps Script**, borra lo que aparece, pega el contenido de `apps-script/Code.gs` y guarda.
-3. Recarga la hoja. Aparece el menú **Sorteo**.
-4. **Sorteo > 1. Preparar hojas**. La primera vez Google pide permisos y puede avisar que la app no está verificada: es tu propio script (Configuración avanzada > Ir al proyecto).
-5. **Sorteo > 2. Definir clave de administrador** (mínimo 8 caracteres, que no uses en otro sitio).
+### En Google (primero)
+1. En la hoja: **Extensiones > Apps Script**. Reemplaza todo el código por el nuevo `Code.gs` y guarda.
+2. Recarga la hoja y usa **Sorteo > 1. Preparar hojas**. Crea la pestaña `Cadenas` y la columna `cadena`. No borra nada.
+3. En Apps Script: **Implementar > Administrar implementaciones > Editar (lápiz) > Versión: Nueva versión > Implementar**. La URL no cambia.
 
-### 2. Publicar el servidor
-1. En Apps Script: **Implementar > Nueva implementación > Aplicación web**.
-2. *Ejecutar como*: **Yo**. *Quién tiene acceso*: **Cualquier persona**.
-3. Copia la URL que termina en `/exec`.
-4. Pégala en `config.js`, en `API_URL`.
+La clave de administrador sigue igual.
 
-### 3. GitHub Pages
-1. Crea un repositorio público, por ejemplo `sorteo-ahorro`.
-2. Sube `index.html`, `admin.html`, `estilo.css`, `config.js`, `README.md` y la carpeta `apps-script`.
-3. **Settings > Pages > Deploy from a branch**, rama `main`, carpeta `/ (root)`.
-4. En unos minutos queda en `https://TU_USUARIO.github.io/sorteo-ahorro/`.
+### En GitHub (después)
+Sube `index.html`, `admin.html`, `estilo.css`, `textos.js`, `README.md` y la carpeta `apps-script` con **Add file > Upload files**, y pulsa **Commit changes**.
+
+**No reemplaces `config.js`:** allí está tu URL.
+
+## Qué se cambia y dónde
+
+| Quiero cambiar | Dónde |
+|---|---|
+| Título, nombre, aporte de una cadena | `admin.html` (queda en la hoja) |
+| Botón, mensajes, "Tablero de entregas" | `textos.js` |
+| Colores | primeras líneas de `estilo.css` |
+| Fechas | `admin.html`, sección Calendario |
+
+Para editar un archivo en GitHub: ábrelo, pulsa el lápiz, cambia y pulsa **Commit changes**. Espera unos minutos y recarga con Ctrl+F5.
+
+## La hoja de cálculo
+
+| Pestaña | Columnas |
+|---|---|
+| `Cadenas` | id, nombre, titulo, aporte, quien_recibe_aporta, sorteo_abierto |
+| `Integrantes` | token, nombre, fecha, turno, entregado, sorteado_el, entregado_el, cadena |
+| `Fechas` | cupo, fecha |
+
+La pestaña `Config` de la versión anterior ya no se usa.
 
 ## Cómo se usa
-1. Entra a `.../admin.html` con tu clave.
-2. Agrega **todos** los integrantes (máximo 12). Para dos cupos: `Ana` y `Ana (2)`.
-3. Revisa nombre del grupo, aporte y calendario.
-4. Pulsa **Abrir sorteo** y envía a cada uno su enlace personal.
-5. Cada quien gira una vez. El orden en que giran queda en la columna *Turno*.
-6. Cuando alguien reciba el ahorro, marca **Recibió**.
-
-Haz primero un ensayo con nombres de prueba y luego usa **Reiniciar sorteo** y elimínalos.
+1. En `admin.html` elige la cadena.
+2. Agrega **todos** sus integrantes (máximo 12).
+3. Pulsa **Abrir sorteo** y envía a cada uno su enlace personal.
+4. Quien esté en dos cadenas recibe un enlace por cada una.
+5. Cuando alguien reciba el ahorro, marca **Recibió**.
 
 ## Reglas del sistema
 - El sorteo se hace en el servidor; la ruleta solo muestra el resultado.
-- Con N integrantes se sortean las primeras N fechas.
+- Cada cadena tiene su propio sorteo. Con N integrantes se sortean las primeras N fechas.
 - Un enlace que ya giró siempre muestra la misma fecha.
-- Febrero usa el día 28.
 
-## Privacidad y seguridad
-- La página de consulta es visible para quien tenga la dirección: usa nombres cortos o apodos.
-- No subas al repositorio tu clave, teléfonos, cédulas ni cuentas bancarias.
+## Instalación desde cero
+1. Hoja de cálculo nueva, pega `Code.gs`, recarga y usa los dos puntos del menú **Sorteo**.
+2. **Implementar > Nueva implementación > Aplicación web**. Ejecutar como: Yo. Acceso: Cualquier usuario.
+3. Copia `config.js`, pon tu URL `/exec` y sube todo a un repositorio público.
+4. **Settings > Pages > Deploy from a branch**, `main`, `/ (root)`.
+
+## Privacidad
+- La consulta es visible para quien tenga la dirección: usa nombres cortos.
+- No subas tu clave, teléfonos, cédulas ni cuentas bancarias.
 - Quien tenga el enlace personal de alguien puede girar por esa persona.
-- Tras 5 claves erradas, el panel se bloquea 10 minutos. La hoja se puede seguir editando.
-
-## Si cambias el código del servidor
-**Implementar > Administrar implementaciones > Editar > Nueva versión**. Así la URL no cambia.
